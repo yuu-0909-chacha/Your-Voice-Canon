@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ひと声カノン</title>
+<meta name="claude:search" content="録音した1つの音のピッチを変えて、パッヘルベルのカノンを原曲の楽譜どおり、低音と3声のヴァイオリンで演奏するWebアプリ。録音ボタンかファイル選択で音を入れると高さを自動で測り、28回くり返す低音の上で3つのメロディが2小節ずつ追いかけるカノン全57小節を鳴らす。紫の帯に流れるピアノロールでパートの入りが見え、テンポ・キー・響き・長さの調整とWAV保存ができる。サンプラー、音MAD風の楽器化ツールに近い。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f0fb,#120d24);--ink:light-dark(#1d1530,#efeaff);--sub:light-dark(#5d5478,#b3a9d6);--card:light-dark(#fff,#1d1638);--line:light-dark(#ddd3f2,#352a5c);--band:light-dark(#3a2a86,#1f1648);--acc:#ff5d6c;--v0:#9d8cff;--v1:#ff5d6c;--v2:#22c2a9;--v3:#f3ad2e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Maru Gothic","Hiragino Maru Gothic ProN","Yu Gothic",sans-serif;overflow-x:clip}
+.wrap{max-width:1240px;margin:0 auto;padding:0 clamp(16px,4vw,40px)}
+h1,h2{line-height:1.1;margin:0;font-weight:900}
+button,.btn{font:inherit;font-weight:700;font-size:15px;min-height:44px;padding:8px 16px;border-radius:999px;border:2px solid currentColor;background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--v3);outline-offset:2px}
+input,select{font:inherit;font-size:16px}
+a{color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.band{background:var(--band);color:#fff;padding:clamp(24px,4vw,44px) 0 clamp(24px,4vw,40px)}
+.band h1{font-size:clamp(34px,5vw,52px);letter-spacing:.02em}
+.lead{margin:10px 0 0;max-width:64ch;color:#e3dcff}
+.stage{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:clamp(16px,3vw,32px);margin-top:clamp(18px,3vw,28px);align-items:stretch}
+@media(max-width:760px){.stage{grid-template-columns:minmax(0,1fr)}}
+.rec{background:rgba(255,255,255,.07);border-radius:22px;padding:20px;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}
+.big{width:112px;height:112px;border-radius:50%;border:0;background:var(--acc);justify-content:center;box-shadow:0 0 0 8px rgba(255,93,108,.25);transition:box-shadow .2s}
+.big i{display:block;width:38px;height:38px;border-radius:50%;background:#fff;transition:border-radius .2s,width .2s,height .2s}
+.big.on{animation:pulse 1s infinite}
+.big.on i{border-radius:8px;width:34px;height:34px}
+@keyframes pulse{50%{box-shadow:0 0 0 18px rgba(255,93,108,.12)}}
+#recState{font-weight:700}
+#wave{width:100%;height:64px;display:block;border-radius:12px;background:rgba(0,0,0,.18)}
+#pitch{font-size:14px;color:#e3dcff;min-height:2.6em}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.rec .row button,.rec .row .btn{font-size:14px;min-height:40px;padding:6px 12px;border-width:1.5px}
+#msg{font-size:13px;color:#ffd6db;margin:0;min-height:1em}
+.roll{display:flex;flex-direction:column;gap:12px}
+#roll{width:100%;height:clamp(240px,44vh,420px);display:block;border-radius:22px;background:rgba(0,0,0,.22)}
+.transport{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.primary{background:#fff;color:#2a1d66;border-color:#fff;font-size:17px;padding:10px 24px}
+#time{font-variant-numeric:tabular-nums;color:#e3dcff;margin-left:auto}
+</style>
+<header class="band">
+  <div class="wrap">
+    <h1>ひと声カノン</h1>
+    <p class="lead">声でも、手拍子でも、コップを叩いた音でも！なにか1音だけ録ってみて。その音の高さを変えながら、パッヘルベルのカノンを原曲の楽譜どおりに、低音＋3つのヴァイオリンパートで演奏するよ。</p>
+    <div class="stage">
+      <div class="rec">
+        <button id="recBtn" class="big" aria-label="録音する"><i></i></button>
+        <div id="recState">押して録音（最長3秒）</div>
+        <canvas id="wave"></canvas>
+        <div id="pitch">まだ音が入ってないよ</div>
+        <div class="row">
+          <label class="btn" tabindex="0">音声ファイルを選ぶ<input type="file" id="file" accept="audio/*" hidden></label>
+        </div>
+        <div class="row">
+          <button id="demo1">お試し音: ベル</button>
+          <button id="demo2">お試し音: ぽわん</button>
+        </div>
+        <p id="msg"></p>
+      </div>
+      <div class="roll">
+        <canvas id="roll" aria-label="4パートの音符が流れるピアノロール"></canvas>
+        <div class="transport">
+          <button id="play" class="primary" disabled>▶ 演奏する</button>
+          <button id="listen" disabled>録った音を聴く</button>
+          <span id="time">0:00 / 4:07</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<style>
+.set{padding-block:clamp(28px,4vw,44px)}
+.set h2,.how h2{font-size:clamp(24px,3vw,32px);margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}
+.ctl{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px}
+.ctl label,.ctl .lab{display:flex;justify-content:space-between;font-weight:700;gap:8px}
+.ctl output{color:var(--acc);font-variant-numeric:tabular-nums}
+.ctl small{display:block;color:var(--sub);font-size:13px;margin-top:4px}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+select{width:100%;min-height:44px;margin:6px 0 10px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:6px 10px}
+.parts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.parts label{justify-content:flex-start;font-weight:500;align-items:center;min-height:36px}
+.parts input{width:20px;height:20px;accent-color:var(--acc)}
+.ctl .sw{display:flex;justify-content:flex-start;align-items:center;gap:8px;min-height:36px;margin-top:6px}
+.sw input{width:20px;height:20px;accent-color:var(--acc)}
+#save{margin-top:10px;color:var(--acc)}
+</style>
+<section class="set wrap">
+  <h2>演奏の調整</h2>
+  <div class="grid">
+    <div class="ctl">
+      <label for="bpm">テンポ <output id="bpmO">55</output></label>
+      <input type="range" id="bpm" min="36" max="120" step="1" value="55">
+      <small>4分音符が1分間にいくつか。元の楽譜データは55になってるよ</small>
+    </div>
+    <div class="ctl">
+      <label for="key">キー <output id="keyO">0</output></label>
+      <input type="range" id="key" min="-6" max="6" step="1" value="0">
+      <small>半音ずつ上げ下げできるよ（0が原曲のニ長調）</small>
+    </div>
+    <div class="ctl">
+      <label for="oct">オクターブ <output id="octO">自動</output></label>
+      <input type="range" id="oct" min="-2" max="2" step="1" value="0">
+      <small>録った音の高さに合わせて自動で選んで、そこからずらすよ</small>
+    </div>
+    <div class="ctl">
+      <label for="rev">響き <output id="revO">40%</output></label>
+      <input type="range" id="rev" min="0" max="100" step="1" value="40">
+      <small>ホールっぽい残響の量</small>
+    </div>
+    <div class="ctl">
+      <label for="len">長さ</label>
+      <select id="len">
+        <option value="full">全曲 57小節（約4分）</option>
+        <option value="short">前半 26小節（約2分）</option>
+      </select>
+      <label for="bass">低音の高さ</label>
+      <select id="bass">
+        <option value="0">原曲どおり</option>
+        <option value="1">1オクターブ上（スマホ向け）</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <div class="lab">鳴らすパート</div>
+      <div class="parts" id="parts"></div>
+      <label class="sw"><input type="checkbox" id="loop"> くりかえし再生</label>
+    </div>
+    <div class="ctl">
+      <div class="lab">保存</div>
+      <small id="saveInfo">演奏をWAVファイルに書き出すよ</small>
+      <button id="save" disabled>WAVで保存</button>
+      <small id="saveMsg"></small>
+    </div>
+  </div>
+</section>
+
+<style>
+.how{padding-bottom:clamp(36px,5vw,60px)}
+.how p{max-width:70ch;margin:0 0 16px}
+.lanes{--ph:-10%;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 18px;display:grid;gap:8px}
+.lane{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:10px;align-items:center;font-size:14px}
+.track{position:relative;height:28px;background:light-dark(#efe9fb,#281f4a);border-radius:8px;overflow:hidden}
+.track::after{content:"";position:absolute;top:0;bottom:0;left:var(--ph);width:2px;background:var(--ink)}
+.seg{position:absolute;top:0;bottom:0;color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;padding-left:8px;white-space:nowrap;overflow:hidden}
+.hot{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,rgba(255,255,255,.75) 0 4px,rgba(255,255,255,.15) 4px 8px)}
+.axis{display:grid;grid-template-columns:4.5em minmax(0,1fr);gap:10px;font-size:12px;color:var(--sub)}
+.axis div{display:flex;justify-content:space-between}
+.cap{font-size:14px;color:var(--sub);margin-top:10px!important}
+.tips{color:var(--sub);font-size:14px;margin-top:20px}
+</style>
+<section class="how wrap">
+  <h2>同じメロディが2小節ずつ追いかけてくるよ</h2>
+  <p>カノンは、ひとつのメロディを何人かが時間をずらして演奏する形式なんだって。この曲だと、低音がD–A–B–F♯–G–D–G–Aの2小節をなんと28回もくり返して、その上で1番手が3小節目から50小節ぶんのメロディを弾き始めるよ。2番手は5小節目から、3番手は7小節目から、まったく同じメロディで追いかけてくるんだよね。メロディは4分音符→8分→16分→32分…って細かくなったり、またゆったりに戻ったりしながら進んでいくよ。全部あなたの1音から作ってるから、パートの数だけあなたがいるってことだね！</p>
+  <div class="lanes" id="lanes"></div>
+  <p class="cap">しましまの4小節が、32分音符で駆け上がるいちばん有名なところだよ（1番手だと19〜22小節目）。黒い縦線は今の演奏位置。</p>
+  <p class="tips">録音のコツ：「あー」「ぽーん」みたいに高さがはっきりした音だと音程がきれいに合うよ。手拍子みたいに高さがない音でもちゃんと演奏できて、打楽器っぽいカノンになって面白いよ。ゆっくり立ち上がる音でもリズムがずれないように、音の立ち上がりの位置を拍に合わせてあるよ。iPhoneでは消音スイッチを切っておいてね。<br>楽譜は <a href="https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=2047">Mutopia Project の「Canon per 3 Violini e Basso」</a>（IMSLPの資料をもとに Michael Fischer v. Mollard さんが浄書、CC BY 4.0）から音符を取り出して使ってるよ。曲そのものはパブリックドメインだよ。</p>
+</section>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const AC=window.AudioContext||window.webkitAudioContext;
+let ctx=null;
+const ac=()=>ctx||(ctx=new AC());
+
+/* ---------- 楽譜 ----------
+   Mutopia Project「Canon per 3 Violini e Basso」(CC BY 4.0) をLilyPondでMIDI化して取り出したもの。
+   1トークン = MIDIノート番号:長さ(32分音符いくつ分)。0は休符。
+   COMMON はヴァイオリン3人が共通で弾く50小節。CODA は1番手・2番手だけの終わりの部分。 */
+const P=s=>s.trim().split(/\s+/).map(t=>t.split(':').map(Number));
+const COMMON=P(`78:8 76:8 74:8 73:8 71:8 69:8 71:8 73:8 74:8 73:8 71:8 69:8 67:8 66:8 67:8 64:8 62:4 66:4 69:4 67:4 66:4 62:4 66:4 64:4 62:4 59:4 62:4 69:4 67:4 71:4 69:4 67:4 66:4 62:4 64:4 73:4 74:4 78:4 81:4 69:4 71:4 67:4 69:4 66:4 62:4 74:4 74:6 73:2 74:2 73:2 74:2 62:2 61:2 69:2 64:2 66:2 62:2 74:2 73:2 71:2 73:2 78:2 81:2 83:2 79:2 78:2 76:2 79:2 78:2 76:2 74:2 73:2 71:2 69:2 67:2 66:2 64:2 67:2 66:2 64:2 62:2 64:2 66:2 67:2 69:2 64:2 69:2 67:2 66:2 71:2 69:2 67:2 69:2 67:2 66:2 64:2 62:2 59:2 71:2 73:2 74:2 73:2 71:2 69:2 67:2 66:2 64:2 71:2 69:2 71:2 69:2 67:2 66:4 78:4 76:8 0:4 74:4 78:8 83:8 81:8 83:8 85:8 86:4 74:4 73:8 0:4 71:4 74:8 74:12 74:4 74:4 79:4 76:4 81:4 81:2 78:1 79:1 81:2 78:1 79:1 81:1 69:1 71:1 73:1 74:1 76:1 78:1 79:1 78:2 74:1 76:1 78:2 66:1 67:1 69:1 71:1 69:1 67:1 69:1 66:1 67:1 69:1 67:2 71:1 69:1 67:2 66:1 64:1 66:1 64:1 62:1 64:1 66:1 67:1 69:1 71:1 67:2 71:1 69:1 71:2 73:1 74:1 69:1 71:1 73:1 74:1 76:1 78:1 79:1 81:1 78:2 74:1 76:1 78:2 76:1 74:1 76:1 73:1 74:1 76:1 78:1 76:1 74:1 73:1 74:2 71:1 73:1 74:2 62:1 64:1 66:1 67:1 66:1 64:1 66:1 74:1 73:1 74:1 71:2 74:1 73:1 71:2 69:1 67:1 69:1 67:1 66:1 67:1 69:1 71:1 73:1 74:1 71:2 74:1 73:1 74:2 73:1 71:1 73:1 74:1 76:1 74:1 73:1 74:1 71:1 73:1 74:4 0:4 73:4 0:4 71:4 0:4 74:4 0:4 62:4 0:4 62:4 0:4 62:4 0:4 64:4 0:8 69:4 0:4 69:4 0:4 66:4 0:4 69:4 0:4 67:4 0:4 66:4 0:4 67:4 0:4 76:4 78:2 66:2 67:2 66:2 64:2 76:2 78:2 76:2 74:2 66:2 62:2 71:2 69:2 57:2 55:2 57:2 59:2 71:2 73:2 71:2 69:2 57:2 55:2 57:2 59:2 71:2 69:2 71:2 73:2 61:2 59:2 61:2 62:2 74:2 76:2 74:2 73:2 61:2 62:2 61:2 59:2 71:2 69:2 71:2 73:2 61:2 66:2 64:2 62:2 74:2 76:2 79:2 78:2 66:2 69:2 78:2 74:2 79:2 78:2 79:2 76:2 69:2 67:2 69:2 66:2 69:2 69:2 69:2 69:2 69:2 69:2 69:2 66:2 66:2 66:2 66:2 66:2 66:2 69:2 69:2 67:2 67:2 67:2 74:2 74:2 74:2 74:2 74:2 74:2 74:2 71:2 71:2 69:2 69:2 76:2 73:2 69:2 78:2 78:2 78:2 76:2 76:2 76:2 76:2 74:2 74:2 74:2 74:2 81:2 81:2 81:2 81:2 83:2 83:2 83:2 83:2 81:2 81:2 81:2 81:2 83:2 83:2 83:2 83:2 85:2 73:2 73:2 73:2 74:2 62:1 64:1 66:2 62:2 61:2 73:1 74:1 76:2 73:2 71:2 59:1 61:1 62:2 59:2 61:2 69:1 67:1 66:2 64:2 62:2 67:1 66:1 64:2 67:2 66:2 62:1 64:1 66:2 69:2 67:2 71:1 69:1 67:2 66:2 64:2 69:1 67:1 66:2 64:2 66:2 74:1 73:1 74:2 66:2 69:2 69:1 71:1 73:2 69:2 66:2 74:1 76:1 78:2 74:2 78:2 78:1 76:1 74:2 73:2 71:2 71:1 69:1 71:2 73:2 74:2 78:1 76:1 74:2 78:2 79:2 74:1 73:1 71:2 71:2 69:2 64:2 69:2 69:2 69:12 69:4 62:12 69:4 67:8 69:8 67:4 62:4 62:6 61:2 62:4 74:4 73:8 71:8 69:8 62:6 64:2 66:8 71:8 64:6 64:2 66:6 78:2 78:2 79:2 78:2 76:2 74:6 74:2 74:2 76:2 74:2 73:2 71:8 74:8 74:2 72:2 71:2 72:2 69:6 69:2 69:6 81:2 81:2 83:2 81:2 79:2 78:6 78:2 78:2 79:2 78:2 76:2 74:2 72:2 71:2 72:2 69:6 69:2 67:4 74:4 73:6 73:2 74:4 74:8 73:8 71:8 69:8 67:8 66:10 64:2 64:8 66:4 78:8 76:4 74:4 86:8 84:4 83:8 86:4 81:4 83:8 81:8 81:8 69:6 67:2 66:8 78:6 76:2 74:12 74:4 74:8 73:8`);
+const CODA=[[],P(`74:4 62:4 61:4 73:4 71:4 59:4 57:4 69:4 67:4 79:4 78:4 66:4 64:4 71:4 64:4 76:4 78:4 66:4 64:4 76:4 74:4 62:4 61:4 73:4 71:4 83:4 81:4 69:4 67:6 76:2 69:4 69:4`),P(`74:4 62:4 61:4 73:4 71:4 59:4 57:4 69:4 67:4 79:4 78:4 66:4 64:4 71:4 64:4 76:4`),[]];
+const GROUND=[50,45,47,42,43,38,43,45];
+const FIN=[50,69,78,74];
+const VNAME=['低音','1番手','2番手','3番手'];
+const VOL=[.62,.4,.37,.37];
+
+/* ---------- 状態 ---------- */
+let sample=null,base=71,atk=0,hasPitch=false,live=null,rec=null,SH=0,parts=[true,true,true,true];
+const S={bpm:55,key:0,oct:0,rev:40,loop:false,len:'full',bass:'0'};
+try{Object.assign(S,JSON.parse(localStorage.getItem('hitokoe-canon')||'{}'))}catch(e){}
+const store=()=>{try{localStorage.setItem('hitokoe-canon',JSON.stringify(S))}catch(e){}};
+const NOTE=['C','C♯','D','D♯','E','F','F♯','G','G♯','A','A♯','B'];
+const nm=m=>{const r=Math.round(m);return NOTE[(r%12+12)%12]+(Math.floor(r/12)-1)};
+const autoShift=()=>12*Math.round((base-71)/12);
+const shift=()=>autoShift()+S.oct*12+S.key;
+const spb=()=>60/S.bpm;
+const fmt=s=>{s=Math.max(0,Math.round(s));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+const msg=t=>{$('msg').textContent=t};
+
+function build(){
+  const full=S.len!=='short',end=full?224:104,up=S.bass==='1'?12:0,ev=[];
+  for(let b=0;b<end;b++)ev.push({t:b,d:1,m:GROUND[b%8]+up,v:0});
+  for(let v=1;v<=3;v++){
+    let t=v*8;
+    for(const[m,d]of full?COMMON.concat(CODA[v]):COMMON){
+      if(t>=end)break;
+      const q=d/8;
+      if(m)ev.push({t,d:Math.min(q,end-t),m,v});
+      t+=q;
+    }
+  }
+  FIN.forEach((m,v)=>ev.push({t:end,d:2,m:v?m:m+up,v}));
+  ev.sort((a,b)=>a.t-b.t||a.v-b.v);
+  let lo=99,hi=0;for(const e of ev){if(e.m<lo)lo=e.m;if(e.m>hi)hi=e.m}
+  const first=[0,1,2,3].map(v=>ev.find(e=>e.v===v));
+  return{ev,end,total:end+2,lo:lo-2,hi:hi+2,first};
+}
+let SC=build();
+
+/* ---------- 音の下ごしらえ ---------- */
+function prep(buf){
+  const sr=buf.sampleRate,n=buf.length,C=buf.numberOfChannels,x=new Float32Array(n);
+  for(let c=0;c<C;c++){const d=buf.getChannelData(c);for(let i=0;i<n;i++)x[i]+=d[i]/C}
+  let pk=0;for(let i=0;i<n;i++){const a=Math.abs(x[i]);if(a>pk)pk=a}
+  if(pk<1e-3)return null;
+  let a=0;while(a<n&&Math.abs(x[a])<pk*.12)a++;
+  let b=n-1;while(b>a&&Math.abs(x[b])<pk*.03)b--;
+  a=Math.max(0,a-Math.floor(sr*.008));b=Math.min(n,b+Math.floor(sr*.05),a+Math.floor(sr*2.5));
+  const L=b-a;if(L<sr*.03)return null;
+  const out=ac().createBuffer(1,L,sr),y=out.getChannelData(0),g=.9/pk,fi=Math.floor(sr*.004),fo=Math.min(Math.floor(sr*.06),L>>1);
+  for(let i=0;i<L;i++){let v=x[a+i]*g;if(i<fi)v*=i/fi;if(i>L-fo)v*=(L-i)/fo;y[i]=v}
+  return out;
+}
+/* 音の立ち上がり（音量が最大の半分に届くまでの時間）。この点を拍に合わせる */
+function attackOf(buf){
+  const x=buf.getChannelData(0),sr=buf.sampleRate,w=Math.max(1,Math.floor(sr*.004)),env=[];let mx=0;
+  for(let i=0;i+w<=x.length;i+=w){let s=0;for(let j=i;j<i+w;j++)s+=x[j]*x[j];const r=Math.sqrt(s/w);env.push(r);if(r>mx)mx=r}
+  let k=0;while(k<env.length&&env[k]<mx*.5)k++;
+  return Math.min(k*w/sr,.25);
+}
+function yin(x,o,sr){
+  const W=2048,maxT=Math.min(Math.floor(sr/60),1500),minT=Math.floor(sr/1100);
+  if(o+W+maxT+1>x.length)return null;
+  let e=0;for(let i=0;i<W;i++)e+=x[o+i]*x[o+i];if(e/W<1e-4)return null;
+  const d=new Float32Array(maxT+2);
+  for(let t=1;t<=maxT+1;t++){let s=0;for(let i=0;i<W;i++){const q=x[o+i]-x[o+i+t];s+=q*q}d[t]=s}
+  let run=0;const c=new Float32Array(maxT+2);c[0]=1;
+  for(let t=1;t<=maxT+1;t++){run+=d[t];c[t]=run?d[t]*t/run:1}
+  for(let t=minT;t<=maxT;t++){
+    if(c[t]<.15){
+      while(t<maxT&&c[t+1]<c[t])t++;
+      const p=c[t-1],q=c[t],r=c[t+1],den=2*(p-2*q+r);
+      return sr/(t+(den?(p-r)/den:0));
+    }
+  }
+  return null;
+}
+function detect(buf){
+  const x=buf.getChannelData(0),sr=buf.sampleRate,ms=[];
+  const lim=Math.max(sr*.05,x.length*.7);
+  for(let o=Math.floor(sr*.02);o<lim&&ms.length<14;o+=Math.floor(sr*.035)){
+    const f=yin(x,o,sr);if(f)ms.push(69+12*Math.log2(f/440));
+  }
+  if(ms.length<2)return null;
+  ms.sort((a,b)=>a-b);return ms[ms.length>>1];
+}
+function drawWave(liveData){
+  const cv=$('wave'),dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*dpr;cv.height=h*dpr;const g=cv.getContext('2d');g.scale(dpr,dpr);
+  g.fillStyle='#fff';
+  const d=liveData||(sample&&sample.getChannelData(0));
+  if(!d){g.fillStyle='rgba(255,255,255,.3)';g.fillRect(0,h/2-.5,w,1);return}
+  const st=d.length/w;
+  for(let i=0;i<w;i++){let lo=1,hi=-1;for(let j=Math.floor(i*st);j<Math.floor((i+1)*st);j++){const v=d[j];if(v<lo)lo=v;if(v>hi)hi=v}
+    if(hi<lo){lo=hi=0}g.fillRect(i,h/2-hi*h/2*.9,1,Math.max(1,(hi-lo)*h/2*.9))}
+}
+function setSample(buf,label){
+  const s=prep(buf);
+  if(!s){msg('音が小さすぎたか短すぎたみたい…もう一回やってみて！');return}
+  stop();sample=s;atk=attackOf(s);
+  const m=detect(s);hasPitch=m!=null;base=hasPitch?m:71;
+  drawWave();
+  const cents=hasPitch?Math.round((m-Math.round(m))*100):0;
+  $('pitch').textContent=hasPitch
+    ?`${label}：${s.duration.toFixed(2)}秒。高さは ${nm(m)}（${cents>=0?'+':''}${cents}セント）くらいだったよ`
+    :`${label}：${s.duration.toFixed(2)}秒。高さが読み取れない音だったから、そのままの音をメロディの真ん中の高さとして使うね`;
+  msg('');
+  ['play','listen','save'].forEach(id=>$(id).disabled=false);
+  updOct();drawRoll(-1);
+}
+
+/* ---------- 録音 ---------- */
+async function startRec(){
+  const c=ac();try{await c.resume()}catch(e){}
+  let stream;
+  try{stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})}
+  catch(e){msg('ここではマイクが使えないみたい…。スマホのボイスメモなどで録って「音声ファイルを選ぶ」から入れてね！');return}
+  if(!window.MediaRecorder){stream.getTracks().forEach(t=>t.stop());msg('このブラウザは録音に対応してないみたい…ファイルから入れてね');return}
+  stop();
+  const mr=new MediaRecorder(stream),chunks=[],an=c.createAnalyser(),src=c.createMediaStreamSource(stream);
+  an.fftSize=2048;src.connect(an);
+  const buf=new Float32Array(an.fftSize),t0=performance.now();
+  rec={mr,stream,timer:setTimeout(stopRec,3000)};
+  mr.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};
+  mr.onstop=async()=>{
+    stream.getTracks().forEach(t=>t.stop());src.disconnect();
+    try{const ab=await new Blob(chunks,{type:mr.mimeType}).arrayBuffer();setSample(await decode(ab),'録った音')}
+    catch(e){msg('録音の読み込みに失敗しちゃった…もう一回試してみて')}
+  };
+  mr.start();
+  $('recBtn').classList.add('on');$('recBtn').setAttribute('aria-label','録音を止める');
+  const loopDraw=()=>{if(!rec)return;an.getFloatTimeDomainData(buf);drawWave(buf);
+    $('recState').textContent=`録音中… ${((performance.now()-t0)/1000).toFixed(1)}秒`;requestAnimationFrame(loopDraw)};
+  loopDraw();
+}
+function stopRec(){
+  if(!rec)return;clearTimeout(rec.timer);const r=rec;rec=null;
+  try{r.mr.stop()}catch(e){}
+  $('recBtn').classList.remove('on');$('recBtn').setAttribute('aria-label','録音する');
+  $('recState').textContent='押して録り直し（最長3秒）';
+}
+function decode(ab){return new Promise((ok,ng)=>{const p=ac().decodeAudioData(ab,ok,ng);if(p&&p.then)p.then(ok,ng)})}
+
+/* ---------- 音の出口 ---------- */
+function impulse(c){
+  const sr=c.sampleRate,L=Math.floor(sr*2.4),b=c.createBuffer(2,L,sr);
+  for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);for(let i=0;i<L;i++){const t=i/L;d[i]=(Math.random()*2-1)*(1-t)**3.2*(i<sr*.01?i/(sr*.01):1)}}
+  return b;
+}
+function graph(c){
+  const comp=c.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=4;comp.attack.value=.005;comp.release.value=.2;
+  const master=c.createGain();master.gain.value=.95;comp.connect(master);master.connect(c.destination);
+  const bus=c.createGain(),dry=c.createGain(),wet=c.createGain(),conv=c.createConvolver();
+  conv.buffer=impulse(c);bus.connect(dry);dry.connect(comp);bus.connect(conv);conv.connect(wet);wet.connect(comp);
+  const vg=VOL.map((v,i)=>{const g=c.createGain();g.gain.value=parts[i]?v:0;g.connect(bus);return g});
+  const G={vg,wet,dry};setRev(G);return G;
+}
+function setRev(G){const r=S.rev/100;G.wet.gain.value=r*.7;G.dry.gain.value=1-r*.3}
+const rateOf=e=>2**((e.m+SH-base)/12);
+function maxComp(){let mn=9;for(const e of SC.ev){const r=rateOf(e);if(r<mn)mn=r}return atk/mn}
+/* 1音鳴らす。立ち上がりの点がちょうど拍（when）に来るように、少し前から再生する */
+function note(c,G,e,t0,sp,set){
+  const r=rateOf(e),when=t0+e.t*sp,dur=e.d*sp,rel=Math.min(.12,dur*.6),now=c.currentTime;
+  let st=when-atk/r,off=0;
+  if(st<now){off=(now-st)*r;st=now}
+  if(off>=sample.duration)return;
+  const s=c.createBufferSource();s.buffer=sample;s.playbackRate.value=r;
+  const g=c.createGain();g.gain.setValueAtTime(1,st);
+  let end=st+(sample.duration-off)/r;
+  if(end>when+dur+rel){g.gain.setValueAtTime(1,when+dur);g.gain.linearRampToValueAtTime(0,when+dur+rel);end=when+dur+rel}
+  s.connect(g);g.connect(G.vg[e.v]);s.start(st,off);s.stop(end+.02);
+  if(set){set.add(s);s.onended=()=>set.delete(s)}
+}
+
+/* ---------- 再生（少し先の分だけ順に予約していく） ---------- */
+function play(){
+  if(!sample)return;
+  const c=ac();c.resume();stop();
+  SC=build();SH=shift();
+  live={G:graph(c),sp:spb(),ev:SC.ev,i:0,srcs:new Set(),t0:c.currentTime+.2+Math.min(.6,maxComp())};
+  pump();live.timer=setInterval(pump,100);
+  $('play').textContent='■ 止める';
+  tick();
+}
+function pump(){
+  if(!live)return;
+  const c=ac(),h=c.currentTime+3;
+  while(live.i<live.ev.length){
+    const e=live.ev[live.i];
+    if(live.t0+e.t*live.sp>h)break;
+    note(c,live.G,e,live.t0,live.sp,live.srcs);live.i++;
+  }
+}
+function stop(){
+  if(!live)return;
+  clearInterval(live.timer);cancelAnimationFrame(live.raf);
+  for(const s of live.srcs){try{s.stop()}catch(e){}}
+  try{live.G.vg.forEach(g=>g.disconnect())}catch(e){}
+  live=null;
+  $('play').textContent='▶ 演奏する';$('lanes').style.setProperty('--ph','-10%');
+  drawRoll(-1);showTime(0);
+}
+const beatNow=()=>live?(ac().currentTime-live.t0)/live.sp:-1;
+function showTime(b){$('time').textContent=`${fmt(Math.max(0,b)*spb())} / ${fmt(SC.total*spb())}`}
+function tick(){
+  if(!live)return;
+  const b=beatNow();
+  drawRoll(b);showTime(b);
+  $('lanes').style.setProperty('--ph',Math.max(0,Math.min(100,b/SC.total*100))+'%');
+  if(b>SC.total+2){if(S.loop){play();return}stop();return}
+  live.raf=requestAnimationFrame(tick);
+}
+
+/* ---------- ピアノロール ---------- */
+const VC=['--v0','--v1','--v2','--v3'].map(v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim());
+function drawRoll(b){
+  const cv=$('roll'),dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  if(cv.width!==Math.round(w*dpr)||cv.height!==Math.round(h*dpr)){cv.width=Math.round(w*dpr);cv.height=Math.round(h*dpr)}
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  const{ev,lo,hi,total,first}=SC,bb=Math.max(b,0);
+  const ppb=Math.max(36,Math.min(80,w/11)),px=w*.22,pad=22,nh=Math.max(3,(h-2*pad)/(hi-lo)*.8);
+  const X=t=>px+(t-bb)*ppb,Y=m=>h-pad-(m-lo)/(hi-lo)*(h-2*pad);
+  g.font='700 12px "Zen Maru Gothic",sans-serif';
+  for(let k=0;k<=total;k+=4){const x=X(k);if(x<-2||x>w+2)continue;
+    g.fillStyle=k%8?'rgba(255,255,255,.05)':'rgba(255,255,255,.14)';g.fillRect(x,0,1,h);
+    if(k%8===0&&k<total){g.fillStyle='rgba(255,255,255,.45)';g.fillText(`${k/4+1}小節`,x+5,15)}}
+  const t0=bb-px/ppb-3;let i0=0,i1=ev.length;
+  while(i0<i1){const m=(i0+i1)>>1;if(ev[m].t<t0)i0=m+1;else i1=m}
+  for(let i=i0;i<ev.length;i++){
+    const e=ev[i],x=X(e.t);if(x>w)break;
+    const ww=Math.max(2,e.d*ppb-1.5);if(x+ww<0)continue;
+    const on=b>=e.t&&b<e.t+e.d,past=b>=e.t+e.d,y=Y(e.m)-nh/2;
+    g.globalAlpha=on?1:past?.28:.75;g.fillStyle=VC[e.v];
+    if(on){g.shadowColor=VC[e.v];g.shadowBlur=16}
+    g.beginPath();g.roundRect?g.roundRect(x,y,ww,nh,Math.min(3,nh/2)):g.rect(x,y,ww,nh);g.fill();
+    g.shadowBlur=0;
+  }
+  g.globalAlpha=1;
+  first.forEach((e,v)=>{const x=X(e.t);if(x<-60||x>w)return;g.fillStyle=VC[v];g.fillText(VNAME[v],Math.max(4,x),Y(e.m)-nh/2-6)});
+  g.fillStyle='rgba(255,255,255,.9)';g.fillRect(px-1,0,2,h);
+  if(!sample){g.fillStyle='rgba(255,255,255,.8)';g.font='700 15px "Zen Maru Gothic",sans-serif';g.textAlign='center';
+    g.fillText('まずは1音録ってみてね！',w*.6,h/2);g.textAlign='start'}
+}
+new ResizeObserver(()=>{drawRoll(beatNow());if(!rec)drawWave()}).observe($('roll'));
+
+/* ---------- カノンの構造図 ---------- */
+function lanes(){
+  const T=SC.total,E=SC.end,full=S.len!=='short',pc=x=>(x/T*100).toFixed(3);
+  const html=VNAME.map((n,v)=>{
+    let s='';
+    if(!v)s=`<div class="seg" style="left:0;width:${pc(E)}%;background:${VC[0]}">D–A–B–F♯–G–D–G–A を${E/8}回</div>`;
+    else{
+      const a=v*8,m=Math.min(a+200,E);
+      s=`<div class="seg" style="left:${pc(a)}%;width:${pc(m-a)}%;background:${VC[v]}">${v===1?(full?'50小節のメロディ':'メロディ'):''}</div>`;
+      if(a+64<E)s+=`<div class="hot" style="left:${pc(a+64)}%;width:${pc(Math.min(a+80,E)-a-64)}%"></div>`;
+      if(full&&a+200<E)s+=`<div class="seg" style="left:${pc(a+200)}%;width:${pc(E-a-200)}%;background:${VC[v]};opacity:.55"></div>`;
+    }
+    s+=`<div class="seg" style="left:${pc(E)}%;width:${pc(2)}%;background:${VC[v]};opacity:.85"></div>`;
+    return `<div class="lane"><span>${n}</span><div class="track">${s}</div></div>`;
+  }).join('');
+  $('lanes').innerHTML=html+`<div class="axis"><span></span><div><span>1小節</span><span>${E/4+1}小節</span></div></div>`;
+}
+
+/* ---------- 操作 ---------- */
+$('parts').innerHTML=VNAME.map((n,i)=>`<label><input type="checkbox" data-i="${i}" checked> ${n}</label>`).join('');
+$('parts').addEventListener('change',e=>{const i=+e.target.dataset.i;parts[i]=e.target.checked;
+  if(live)live.G.vg[i].gain.setTargetAtTime(parts[i]?VOL[i]:0,ac().currentTime,.03)});
+function updOct(){$('octO').textContent=(sample?`自動（${autoShift()/12>=0?'+':''}${autoShift()/12}）`:'自動')+(S.oct?` ${S.oct>0?'+':''}${S.oct}`:'')}
+function updInfo(){const sec=SC.total*spb()+3;$('saveInfo').textContent=`演奏をWAVファイルに書き出すよ（約${fmt(sec)}、${Math.round(sec*44100*4/1048576)}MBくらい）`}
+function rebuild(){SC=build();lanes();updInfo();if(live)play();else{drawRoll(-1);showTime(0)}}
+const sliders={bpm:v=>v,key:v=>(v>0?'+':'')+v,rev:v=>v+'%'};
+for(const id of ['bpm','key','oct','rev']){
+  const el=$(id);el.value=S[id];
+  const show=()=>{S[id]=+el.value;if(sliders[id])$(id+'O').textContent=sliders[id](S[id]);else updOct()};
+  show();
+  el.addEventListener('input',()=>{show();store();if(id==='rev'&&live)setRev(live.G);if(id==='bpm'&&!live){showTime(0);updInfo()}});
+  el.addEventListener('change',()=>{if(id==='bpm')updInfo();if(live&&id!=='rev')play()});
+}
+for(const id of ['len','bass']){const el=$(id);el.value=S[id];el.addEventListener('change',()=>{S[id]=el.value;store();rebuild()})}
+$('loop').checked=S.loop;$('loop').addEventListener('change',e=>{S.loop=e.target.checked;store()});
+
+$('recBtn').addEventListener('click',()=>rec?stopRec():startRec());
+$('play').addEventListener('click',()=>live?stop():play());
+$('listen').addEventListener('click',()=>{if(!sample)return;const c=ac();c.resume();const s=c.createBufferSource();s.buffer=sample;s.connect(c.destination);s.start()});
+$('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;
+  try{setSample(await decode(await f.arrayBuffer()),f.name.length>18?f.name.slice(0,16)+'…':f.name)}catch(err){msg('このファイルは読み込めなかったみたい…mp3やwav、m4aで試してみて')}
+  e.target.value=''});
+document.querySelector('label.btn').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}});
+document.addEventListener('dragover',e=>e.preventDefault());
+document.addEventListener('drop',async e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(!f)return;
+  try{setSample(await decode(await f.arrayBuffer()),'ドロップした音')}catch(err){msg('このファイルは読み込めなかったみたい…')}});
+
+function synth(kind){
+  const c=ac(),sr=c.sampleRate,L=Math.floor(sr*(kind?1:1.6)),b=c.createBuffer(1,L,sr),d=b.getChannelData(0);
+  for(let i=0;i<L;i++){const t=i/sr;
+    if(!kind){const f=440;d[i]=[[1,1,2.2],[2,.45,3.4],[3.01,.22,5],[4.2,.14,7],[5.43,.08,9]].reduce((s,[r,a,k])=>s+a*Math.sin(2*Math.PI*f*r*t)*Math.exp(-k*t),0)*Math.min(1,t/.002)*.5}
+    else{const f=392*(1+.006*Math.sin(2*Math.PI*5.5*t)),I=2.4*Math.exp(-6*t);d[i]=Math.sin(2*Math.PI*f*t+I*Math.sin(2*Math.PI*f*t))*Math.min(1,t/.03)*Math.exp(-2.2*t)*.6}}
+  return b;
+}
+$('demo1').addEventListener('click',()=>{ac().resume();setSample(synth(0),'お試し音（ベル）')});
+$('demo2').addEventListener('click',()=>{ac().resume();setSample(synth(1),'お試し音（ぽわん）')});
+
+/* ---------- WAV書き出し ---------- */
+function wav(b){
+  const n=b.length,ch=b.numberOfChannels,sr=b.sampleRate,dv=new DataView(new ArrayBuffer(44+n*ch*2));
+  const w=(o,s)=>{for(let i=0;i<s.length;i++)dv.setUint8(o+i,s.charCodeAt(i))};
+  w(0,'RIFF');dv.setUint32(4,36+n*ch*2,true);w(8,'WAVE');w(12,'fmt ');dv.setUint32(16,16,true);dv.setUint16(20,1,true);dv.setUint16(22,ch,true);
+  dv.setUint32(24,sr,true);dv.setUint32(28,sr*ch*2,true);dv.setUint16(32,ch*2,true);dv.setUint16(34,16,true);w(36,'data');dv.setUint32(40,n*ch*2,true);
+  const cs=Array.from({length:ch},(_,i)=>b.getChannelData(i));let o=44;
+  for(let i=0;i<n;i++)for(let c=0;c<ch;c++){const v=Math.max(-1,Math.min(1,cs[c][i]));dv.setInt16(o,v<0?v*32768:v*32767,true);o+=2}
+  return new Blob([dv],{type:'audio/wav'});
+}
+let dl=null;
+try{if(window.claude&&claude.use)claude.use('downloads').then(d=>{dl=d}).catch(()=>{})}catch(e){}
+$('save').addEventListener('click',async()=>{
+  if(!sample)return;const sm=$('saveMsg');sm.textContent='書き出し中…ちょっと待ってね';$('save').disabled=true;
+  try{
+    SC=build();SH=shift();
+    const sr=44100,sp=spb(),comp=maxComp(),len=Math.ceil(sr*(SC.total*sp+comp+3));
+    const oc=new (window.OfflineAudioContext||window.webkitOfflineAudioContext)(2,len,sr);
+    const G=graph(oc),t0=.05+comp;
+    for(const e of SC.ev)note(oc,G,e,t0,sp,null);
+    const blob=wav(await oc.startRendering()),name='hitokoe-canon.wav';
+    if(dl){try{await dl.save({filename:name,data:blob})}catch(e){await dl.save({filename:name,data:new Uint8Array(await blob.arrayBuffer())})}}
+    else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)}
+    sm.textContent='できたよ！';
+  }catch(e){sm.textContent='ここでは保存できなかったみたい…ごめんね'}
+  $('save').disabled=false;
+});
+
+lanes();updInfo();showTime(0);drawRoll(-1);drawWave();
+}
+</script>
+</body>
+</html>
